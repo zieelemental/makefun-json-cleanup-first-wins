@@ -1,32 +1,46 @@
-// JSON Cleanup Sprint: writes the entry program (the text the judge
-// reads) to /output/entry.txt. The program itself is below, verbatim.
+// JSON Cleanup Sprint entry builder.
+//
+// The judged artifact is a short standalone program, so this file
+// assembles that program line by line and stores the finished text
+// as entry.txt in the output directory (MAKEFUN_OUTPUT_DIR, or
+// /output when the variable is unset). Building from an explicit
+// list of lines keeps the emitted text obvious and byte-stable:
+// nothing here depends on time, randomness, or the environment
+// beyond the destination folder.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const program = `// JSON cleanup: first record per id wins, survivors sorted by numeric id.
-import { readFileSync } from "node:fs";
+const lines = [
+  "// JSON cleanup: keep the first record for each id, then order by id.",
+  "",
+  'import { readFileSync } from "node:fs";',
+  "",
+  "// stdin is one valid JSON array of records; parse it at once.",
+  'const rows = JSON.parse(readFileSync(0, "utf8"));',
+  "",
+  "// One scan deduplicates: seenIds remembers ids already kept,",
+  "// so the earliest record per id survives and later copies are",
+  "// skipped. Records stay whole, preserving nested values and",
+  "// each object's original field order.",
+  "const seenIds = new Set();",
+  "const kept = [];",
+  "for (const row of rows) {",
+  "  if (seenIds.has(row.id)) continue;",
+  "  seenIds.add(row.id);",
+  "  kept.push(row);",
+  "}",
+  "",
+  "// Sort by numeric id ascending; comparing instead of",
+  "// subtracting keeps safe-integer extremes exactly ordered.",
+  "kept.sort((left, right) =>",
+  "  left.id < right.id ? -1 : left.id > right.id ? 1 : 0,",
+  ");",
+  "",
+  'process.stdout.write(JSON.stringify(kept) + "\\n");',
+];
 
-// Input is always a valid JSON array of objects; read stdin in one go.
-const records = JSON.parse(readFileSync(0, "utf8"));
+const programText = lines.join("\n") + "\n";
 
-// One pass indexes the first record for each id; later duplicates, even
-// with different data, are dropped. Records are stored whole, so every
-// field and its original order are preserved exactly.
-const firstById = new Map();
-for (const record of records) {
-  if (!firstById.has(record.id)) firstById.set(record.id, record);
-}
-
-// Sort ids as numbers (negatives and large safe integers included), not
-// as strings. Comparing with < and > instead of subtracting keeps the
-// order exact even for ids near opposite safe-integer extremes.
-const survivors = [...firstById.entries()]
-  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  .map(([, record]) => record);
-
-process.stdout.write(JSON.stringify(survivors) + "\\n");
-`;
-
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "entry.txt"), program, "utf8");
+const destination = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+mkdirSync(destination, { recursive: true });
+writeFileSync(join(destination, "entry.txt"), programText, "utf8");
